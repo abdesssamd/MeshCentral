@@ -240,3 +240,45 @@ body.login:has(#loginpanelform) :is(#passWarning, #rpassWarning) [style*="green"
 .mcx-classic .night #container :is(input[type="button"], input[type="submit"]):hover:enabled { background: #34456180; border-color: #7fb0ff; }
 .mcx-classic .night #container :is(input[type="button"], input[type="submit"]):disabled { color: #8c99ad; background: #1a2230; border-color: #35425a; }
 .mcx-classic body:not(.night) #deskarea4 { background: #dfe5ed; }
+
+/*
+ * Plein écran façon Bureau à distance (classe mcxRemote posée par scripts/custom.js).
+ */
+.mcxRemote #deskarea3x { background: #000; }
+.mcxRemote:not(.mcxTools) :is(#deskarea1, #deskarea4, #DeskTools) { display: none !important; }
+.mcxRemote:not(.mcxTools) #deskarea3x {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    width: auto;
+    height: auto !important;
+    max-height: none !important;
+}
+#mcxFull { display: none; }
+.mcxRemote #mcxFull {
+    position: fixed;
+    top: 0;
+    left: 50%;
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    box-sizing: border-box;
+    max-width: calc(100vw - 24px);
+    padding: 0 4px;
+    color: #fff;
+    background: #1f4e8c;
+    border: 1px solid #7f9fc8;
+    border-top: 0;
+    border-radius: 0 0 6px 6px;
+    font: 14px/1.2 "Segoe UI", system-ui, sans-serif;
+    visibility: hidden;
+    transform: translate(-50%, -100%);
+    transition: transform 0.18s, visibility 0.18s;
+}
+.mcxRemote #mcxFull.mcxShow { visibility: visible; transform: translate(-50%, 0); }
+#mcxFull span { min-width: 160px; padding: 0 14px; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+#mcxFull button { min-width: 34px; height: 30px; padding: 0 9px; color: #fff; background: transparent; border: 0; border-radius: 4px; font: inherit; cursor: pointer; }
+#mcxFull button:hover, #mcxFull button[aria-pressed="true"] { background: #3d73ba; }
+#mcxFull button.mcxClose:hover { background: #c42b1c; }
+@media (prefers-reduced-motion: reduce) { .mcxRemote #mcxFull { transition: none; } }

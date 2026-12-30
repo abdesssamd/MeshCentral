@@ -2,7 +2,8 @@
  * Presse-papiers et envoi de fichiers simplifiés pour MeshCentral 1.3.x.
  *
  * Bureau  : Ctrl+V envoie le texte local puis colle à distance ; Ctrl+C ramène le texte distant.
- *           Coller ou déposer des fichiers les prépare, puis ouvre l'onglet Dossiers.
+ *           Coller ou déposer des fichiers les envoie sur le Bureau de l'utilisateur distant,
+ *           sans quitter l'écran. Le plein écran ressemble à celui du Bureau à distance de Windows.
  * Dossiers: Ctrl+V et glisser-déposer envoient fichiers et dossiers dans le dossier ouvert.
  *
  * Aucune nouvelle commande : seuls les messages déjà utilisés par MeshCentral sont envoyés
@@ -249,6 +250,33 @@
             return null;
         }
 
+        // Compare avec le contenu distant : dossiers à créer, fichiers qui seraient remplacés, conflits de nom
+        async function compare(set, rootDir, list, win) {
+            var norm = function (n) { return win ? n.toLowerCase() : n; };
+            var listing = { '': rootDir }, missing = [], over = 0, clash = null;
+            for (var i = 0; i < set.dirs.length; i++) {
+                var d = set.dirs[i], parent = d.substring(0, Math.max(0, d.lastIndexOf('/'))), name = d.substring(d.lastIndexOf('/') + 1);
+                var found = listing[parent].filter(function (x) { return norm(x.n) == norm(name); })[0];
+                if (found && (found.t == 3)) return { problem: "Envoi annulé : un fichier nommé « " + d + " » existe déjà à la place du dossier." };
+                if (found) {
+                    listing[d] = await list(d);
+                    if (listing[d] == null) return { problem: "Envoi annulé : accès refusé au dossier « " + d + " »." };
+                } else { missing.push(d); listing[d] = []; }
+            }
+            set.files.forEach(function (f) {
+                var k = f.path.lastIndexOf('/'), dir = listing[f.path.substring(0, Math.max(0, k))], n = norm(f.path.substring(k + 1));
+                dir.forEach(function (x) { if (norm(x.n) == n) { if (x.t == 3) { over++; } else { clash = f.path; } } });
+            });
+            if (clash) return { problem: "Envoi annulé : un dossier nommé « " + clash + " » existe déjà à la place du fichier." };
+            return { missing: missing, over: over };
+        }
+        function askReplace(over) {
+            if (over == 0) return Promise.resolve(true);
+            return new Promise(function (r) {
+                notice(((over == 1) ? "1 fichier existant sera remplacé." : over + " fichiers existants seront remplacés.") + " Continuer ?", [["Remplacer", function () { r(true); }], ["Annuler", function () { r(false); }]], true);
+            });
+        }
+
         async function sendRoots(roots) {
             var problem = filesProblem();
             if (problem) { notice(problem); return false; }
@@ -256,38 +284,18 @@
             try {
                 var tunnel = files, base = p13filetreelocation.join('/'), win = isWindowsNode(currentNode);
                 var moved = function () { return (window.files !== tunnel) || (p13filetreelocation.join('/') != base) || !!window.xxdialogMode; };
-                var norm = function (n) { return win ? n.toLowerCase() : n; };
                 notice("Analyse des fichiers…", null, true);
                 var set = await expand(roots);
                 if (set.dirs.length + set.files.length == 0) { notice("Rien à envoyer."); return false; }
                 if ((files.contype == 2) && ((set.dirs.length > 0) || set.files.some(function (f) { return f.file.size == 0; }))) { notice("En SFTP, seuls les fichiers non vides peuvent être envoyés."); return false; }
 
-                // Contenu distant actuel : dossiers manquants et fichiers qui seraient écrasés
-                var listing = { '': p13filetree.dir || [] }, missing = [];
-                for (var i = 0; i < set.dirs.length; i++) {
-                    var d = set.dirs[i], parent = d.substring(0, Math.max(0, d.lastIndexOf('/'))), name = d.substring(d.lastIndexOf('/') + 1);
-                    var found = listing[parent].filter(function (x) { return norm(x.n) == norm(name); })[0];
-                    if (found && (found.t == 3)) { notice("Envoi annulé : un fichier nommé « " + d + " » existe déjà à la place du dossier."); return false; }
-                    if (found) {
-                        listing[d] = await remoteList(base + '/' + d);
-                        if (listing[d] == null) { notice("Envoi annulé : accès refusé au dossier « " + d + " »."); return false; }
-                    } else { missing.push(d); listing[d] = []; }
-                }
-                var over = 0, clash = null;
-                set.files.forEach(function (f) {
-                    var k = f.path.lastIndexOf('/'), dir = listing[f.path.substring(0, Math.max(0, k))], n = norm(f.path.substring(k + 1));
-                    dir.forEach(function (x) { if (norm(x.n) == n) { if (x.t == 3) { over++; } else { clash = f.path; } } });
-                });
-                if (clash) { notice("Envoi annulé : un dossier nommé « " + clash + " » existe déjà à la place du fichier."); return false; }
-
-                var ok = (over == 0) || await new Promise(function (r) {
-                    notice(((over == 1) ? "1 fichier existant sera remplacé." : over + " fichiers existants seront remplacés.") + " Continuer ?", [["Remplacer", function () { r(true); }], ["Annuler", function () { r(false); }]], true);
-                });
-                if (!ok) return false;
+                var diff = await compare(set, p13filetree.dir || [], function (d) { return remoteList(base + '/' + d); }, win);
+                if (diff.problem) { notice(diff.problem); return false; }
+                if (!await askReplace(diff.over)) return false;
                 if (moved()) { notice("Envoi annulé : le dossier affiché a changé."); return false; }
                 hideBar();
 
-                missing.forEach(function (p) { files.sendText({ action: 'mkdir', reqid: 1, path: base + '/' + p }); });
+                diff.missing.forEach(function (p) { files.sendText({ action: 'mkdir', reqid: 1, path: base + '/' + p }); });
                 // L'envoi d'origine ne sait pas transmettre un fichier vide : on le crée directement
                 set.files.forEach(function (f) { if (f.file.size == 0) { files.sendText({ action: 'mkfile', reqid: 1, path: base + '/' + f.path }); } });
                 var list = set.files.filter(function (f) { return f.file.size > 0; }).map(function (f) {
@@ -349,10 +357,169 @@
         }
 
         // ---------------------------------------------------------------- Bureau : fichiers
-        // Le navigateur ne connaît pas le dossier ouvert à distance : l'utilisateur le choisit dans l'onglet Dossiers.
-        function stage(roots) {
+        // Le navigateur ne connaît pas le dossier ouvert à distance : les fichiers vont sur le Bureau
+        // de l'utilisateur connecté, par un tunnel « fichiers » séparé (mêmes droits, même accord demandé).
+        var transfer = null, chosenDesk = {};
+
+        function filesAllowed() {
             var tab = document.getElementById('MainDevFiles');
-            if (!tab || (getComputedStyle(tab).display == 'none')) { notice("Tu n'as pas accès aux fichiers de cette machine."); return; }
+            if (tab && (getComputedStyle(tab).display != 'none')) return true;
+            notice("Tu n'as pas accès aux fichiers de cette machine.");
+            return false;
+        }
+
+        function openTunnel(node) {
+            var inbox = [], waiter = null, closed = false, t = {}, redir;
+            function pump() {
+                if (!waiter) return;
+                while (inbox.length > 0) {
+                    var m = inbox.shift();
+                    if (waiter.want(m)) { var w = waiter; waiter = null; clearTimeout(w.timer); w.ok(m); return; }
+                }
+                if (closed) { var c = waiter; waiter = null; clearTimeout(c.timer); c.ko(new Error(t.reason || "connexion fermée par la machine distante")); }
+            }
+            t.next = function (want, ms) {
+                return new Promise(function (ok, ko) {
+                    waiter = { want: want, ok: ok, ko: ko, timer: setTimeout(function () { waiter = null; ko(new Error("la machine distante ne répond pas")); }, ms || 30000) };
+                    pump();
+                });
+            };
+            redir = CreateAgentRedirect(meshserver, CreateRemoteFiles(function (data) {
+                var m = null;
+                try { m = JSON.parse(decode_utf8(data)); } catch (ex) { try { m = JSON.parse(data); } catch (ex2) { } }
+                if (m) { inbox.push(m); pump(); }
+            }), serverPublicNamePort, authCookie, authRelayCookie, domainUrl);
+            redir.contype = 1;
+            redir.options = {};
+            redir.onStateChanged = function (r, state) {
+                if (state == 3) { inbox.push({ mcxOpen: true }); }
+                if (state == 0) { closed = true; }
+                pump();
+            };
+            // Messages de l'agent : attente ou refus de l'utilisateur distant
+            redir.onConsoleMessageChange = function () {
+                if (!redir.consoleMessage) return;
+                t.reason = redir.consoleMessage;
+                if (!closed) { notice("Machine distante : " + redir.consoleMessage, [["Annuler", t.cancel]], true); }
+            };
+            t.json = function (o) { redir.sendText(o); };
+            t.bytes = function (b) { redir.send(b); };
+            t.close = function () { closed = true; redir.Stop(); pump(); };
+            t.cancel = function () { t.cancelled = true; t.json({ action: 'uploadcancel', reqid: 1 }); t.close(); };
+            t.ls = async function (path, ms) {
+                var id = 'mcx' + (++lsCount);
+                t.json({ action: 'ls', reqid: id, path: path });
+                return (await t.next(function (m) { return m.reqid === id; }, ms || 15000)).dir;
+            };
+            redir.Start(node._id);
+            return t;
+        }
+
+        // Dossiers « Bureau » des utilisateurs connectés, OneDrive compris
+        async function findDesktops(t, node) {
+            var out = [], dirs = function (l) { return (l || []).filter(function (x) { return x.t != 3; }).map(function (x) { return x.n; }); };
+            var profiles = dirs(await t.ls('C:/Users', 90000)); // L'utilisateur distant doit parfois accepter
+            t.reason = null;
+            for (var i = 0; i < (node.users || []).length; i++) {
+                var parts = node.users[i].toLowerCase().split('\\'), user = parts.pop(), domain = parts.pop();
+                for (var j = 0; j < profiles.length; j++) {
+                    var n = profiles[j].toLowerCase(), long = user + '.' + domain;
+                    if ((n != user) && (!domain || ((n != long) && !(n.startsWith(long + '.') && /^\d{3}$/.test(n.substring(long.length + 1)))))) continue;
+                    var home = 'C:/Users/' + profiles[j], inside = dirs(await t.ls(home)), found = [];
+                    for (var k = 0; k < inside.length; k++) {
+                        if (!/^onedrive/i.test(inside[k])) continue;
+                        dirs(await t.ls(home + '/' + inside[k])).forEach(function (x) { if (/^(desktop|bureau)$/i.test(x)) { found.push(home + '/' + inside[k] + '/' + x); } });
+                    }
+                    inside.forEach(function (x) { if (/^desktop$/i.test(x)) { found.push(home + '/' + x); } });
+                    found.forEach(function (p) { if (!out.some(function (o) { return o.path == p; })) { out.push({ user: profiles[j], path: p }); } });
+                }
+            }
+            return out;
+        }
+
+        async function uploadOne(t, base, f, onProgress) {
+            var size = f.file.size, pos = 0, flying = 0;
+            if (size == 0) { t.json({ action: 'mkfile', reqid: 1, path: base + '/' + f.path }); return; }
+            var answer = async function (action) {
+                var m = await t.next(function (m) { return (m.action == action) || (m.action == 'uploaderror'); }, 60000);
+                if (m.action == 'uploaderror') throw new Error("écriture refusée pour « " + f.path + " » (droits, disque plein ou fichier ouvert)");
+            };
+            t.json({ action: 'upload', reqid: 1, path: base, name: f.path, size: size });
+            await answer('uploadstart');
+            while (pos < size) {
+                var part = new Uint8Array(await f.file.slice(pos, pos + 65536).arrayBuffer()), block = part;
+                // Même convention que l'envoi d'origine : un zéro en tête évite la confusion avec du JSON
+                if ((part[0] == 123) || (part[0] == 0)) { block = new Uint8Array(part.length + 1); block.set(part, 1); }
+                t.bytes(block);
+                pos += part.length;
+                if (++flying >= 8) { await answer('uploadack'); flying--; }
+                onProgress(part.length);
+            }
+            while (flying > 0) { await answer('uploadack'); flying--; }
+            t.json({ action: 'uploaddone', reqid: 1 });
+            await answer('uploaddone');
+        }
+
+        async function sendToDesk(roots) {
+            if (!filesAllowed()) return;
+            if (transfer) { notice("Un envoi est déjà en cours."); return; }
+            var node = currentNode, other = ["Choisir le dossier", function () { if (window.currentNode && (currentNode._id == node._id)) { stage(roots); } }];
+            if (!isWindowsNode(node) || !node.users || (node.users.length == 0)) { notice("Aucun Bureau Windows ouvert n'a été trouvé sur cette machine.", [other, ["Annuler", noop]], true); return; }
+            var t = null;
+            transfer = true;
+            try {
+                notice("Préparation de l'envoi…", null, true);
+                var set = await expand(roots);
+                if (set.dirs.length + set.files.length == 0) { notice("Rien à envoyer."); return; }
+                t = openTunnel(node);
+                await t.next(function (m) { return m.mcxOpen; });
+                var desks = await findDesktops(t, node), target = null;
+                if (desks.length == 0) { notice("Le Bureau de l'utilisateur distant n'a pas été trouvé.", [other, ["Annuler", noop]], true); return; }
+                if (desks.length == 1) { target = desks[0]; } else {
+                    target = desks.filter(function (d) { return d.path == chosenDesk[node._id]; })[0] || await new Promise(function (r) {
+                        notice("Plusieurs Bureaux possibles. Où envoyer ?", desks.map(function (d) { return [d.path.substring(9), function () { r(d); }]; }).concat([["Annuler", function () { r(null); }]]), true);
+                    });
+                    if (!target) return;
+                    chosenDesk[node._id] = target.path;
+                }
+                var root = await t.ls(target.path);
+                if (root == null) { notice("Envoi annulé : accès refusé au Bureau distant."); return; }
+                var diff = await compare(set, root, function (d) { return t.ls(target.path + '/' + d); }, true);
+                if (diff.problem) { notice(diff.problem); return; }
+                if (!await askReplace(diff.over)) return;
+
+                var total = set.files.reduce(function (n, f) { return n + f.file.size; }, 0), sent = 0, shown = -1;
+                var progress = function (n) {
+                    sent += n;
+                    var pc = total ? Math.min(99, Math.floor(sent * 100 / total)) : 99;
+                    if (pc == shown) return;
+                    shown = pc;
+                    var label = bar.querySelector('.mcxProgress');
+                    if (!label) {
+                        if (bar.className != '') return; // Un autre message est affiché
+                        notice('', [["Annuler", t.cancel]], true);
+                        label = bar.firstChild; label.className = 'mcxProgress';
+                    }
+                    label.textContent = "Envoi vers le Bureau distant… " + pc + " %";
+                };
+                hideBar();
+                progress(0);
+                diff.missing.forEach(function (p) { t.json({ action: 'mkdir', reqid: 1, path: target.path + '/' + p }); });
+                for (var i = 0; i < set.files.length; i++) { await uploadOne(t, target.path, set.files[i], progress); }
+                await t.ls(target.path); // Laisse l'agent terminer avant de fermer la connexion
+                var what = (roots.length == 1) ? "« " + (roots[0].entry || roots[0].file).name + " » est" : roots.length + " éléments sont";
+                notice(what + " sur le Bureau distant de " + target.user + " (" + target.path.replace(/\//g, '\\') + ").");
+            } catch (ex) {
+                notice((t && t.cancelled) ? "Envoi annulé." : "Envoi interrompu : " + ((ex && ex.message) || "lecture impossible") + ".", (t && t.cancelled) ? null : [["Fermer", noop]], !(t && t.cancelled));
+            } finally {
+                transfer = null;
+                if (t) { t.close(); }
+            }
+        }
+
+        // Sur demande seulement : choisir soi-même le dossier dans l'onglet Dossiers
+        function stage(roots) {
+            if (!filesAllowed()) return;
             staged = { node: currentNode._id, roots: roots };
             go(13);
             var b = document.getElementById('p13Connect');
@@ -387,7 +554,7 @@
             if (!deskReady() || pending) return;
             var text = dt.getData('text/plain');
             if (text) { pasteText(text); }
-            else if (hasFiles(dt) && localFresh) { stage(grab(dt)); }
+            else if (hasFiles(dt) && localFresh) { sendToDesk(grab(dt)); }
             else { sendRemoteV(); }
         }, true);
 
@@ -407,7 +574,75 @@
             haltEvent(e);
             QV('p11bigfail', false);
             QV('p11bigok', false);
-            stage(grab(dt));
+            sendToDesk(grab(dt));
         };
+
+        // ---------------------------------------------------------------- Bureau : plein écran façon Bureau à distance
+        // L'image occupe tout l'écran ; une barre en haut se masque seule et revient quand la souris touche le bord.
+        var baseToggleFull = window.deskToggleFull;
+        if (typeof baseToggleFull == 'function') {
+            var body = document.body, full = document.createElement('div'), hideTimer = null, pinned = false;
+            try { pinned = localStorage.getItem('mcxPin') == '1'; } catch (ex) { }
+            full.id = 'mcxFull';
+            var button = function (text, title, action) {
+                var e = document.createElement('button');
+                e.type = 'button'; e.textContent = text; e.title = title; e.setAttribute('aria-label', title); e.tabIndex = -1;
+                e.addEventListener('mousedown', function (ev) { ev.preventDefault(); }); // Garde le clavier sur la machine distante
+                e.addEventListener('click', action);
+                full.appendChild(e);
+                return e;
+            };
+            var pin = button('\uD83D\uDCCC', "Garder la barre affichée", function () {
+                pinned = !pinned;
+                try { localStorage.setItem('mcxPin', pinned ? '1' : '0'); } catch (ex) { }
+                pin.setAttribute('aria-pressed', pinned);
+            });
+            pin.setAttribute('aria-pressed', pinned);
+            var label = document.createElement('span');
+            full.appendChild(label);
+            var tools = button("Commandes", "Afficher ou masquer les barres d'outils", function () {
+                tools.setAttribute('aria-pressed', body.classList.toggle('mcxTools'));
+                deskAdjust();
+            });
+            button('\u2750', "Quitter le plein écran", function () { deskToggleFull({}); });
+            button('\u2715', "Se déconnecter", function () { deskToggleFull({}); if (window.desktop) { connectDesktop(null, 0); } }).className = 'mcxClose';
+            body.appendChild(full);
+
+            var showFull = function () { clearTimeout(hideTimer); hideTimer = null; full.classList.add('mcxShow'); };
+            var hideFull = function (ms) {
+                if (hideTimer) return;
+                hideTimer = setTimeout(function () { hideTimer = null; if (!pinned && !full.matches(':hover')) { full.classList.remove('mcxShow'); } }, ms);
+            };
+            window.addEventListener('mousemove', function (e) {
+                if (!body.classList.contains('mcxRemote')) return;
+                if ((e.clientY <= 2) || full.contains(e.target)) { showFull(); } else if (!pinned && full.classList.contains('mcxShow')) { hideFull(700); }
+            }, true);
+
+            window.deskToggleFull = function (e) {
+                // Maj + clic garde l'ancien mode, dans la page seulement
+                var remote = !window.fullscreen && (window.xxcurrentView == 11) && window.desktop && (desktop.State == 3) && !(e && e.shiftKey);
+                if (remote) {
+                    label.textContent = currentNode.name;
+                    body.classList.add('mcxRemote');
+                    showFull(); hideFull(3000);
+                } else {
+                    body.classList.remove('mcxRemote', 'mcxTools');
+                    tools.setAttribute('aria-pressed', false);
+                    full.classList.remove('mcxShow');
+                }
+                var result = baseToggleFull.call(this, remote ? { shiftKey: true } : (e && e.shiftKey && !window.fullscreen) ? { shiftKey: false } : (e || {}));
+                setTimeout(deskAdjust, 100);
+                return result;
+            };
+            document.addEventListener('fullscreenchange', function () {
+                // Sortie par le navigateur (Échap maintenu, F11) : revenir à la page normale
+                if (!document.fullscreenElement && window.fullscreen && body.classList.contains('mcxRemote')) {
+                    if (navigator.keyboard && navigator.keyboard.unlock) { navigator.keyboard.unlock(); }
+                    window.browserfullscreen = false;
+                    deskToggleFull({});
+                }
+                deskAdjust();
+            });
+        }
     }
 })();
