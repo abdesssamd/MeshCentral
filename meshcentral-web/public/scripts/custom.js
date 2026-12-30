@@ -2,12 +2,12 @@
  * Presse-papiers et envoi de fichiers simplifiés pour MeshCentral 1.3.x.
  *
  * Bureau  : Ctrl+V envoie le texte local puis colle à distance ; Ctrl+C ramène le texte distant.
- *           Coller ou déposer des fichiers les envoie sur le Bureau de l'utilisateur distant,
- *           sans quitter l'écran. Le plein écran ressemble à celui du Bureau à distance de Windows.
+ *           Coller ou déposer des fichiers les colle dans la fenêtre distante active (dossier ouvert),
+ *           ou à défaut les envoie sur le Bureau distant, sans quitter l'écran. Le plein écran ressemble à celui du Bureau à distance de Windows.
  * Dossiers: Ctrl+V et glisser-déposer envoient fichiers et dossiers dans le dossier ouvert.
  *
  * Aucune nouvelle commande : seuls les messages déjà utilisés par MeshCentral sont envoyés
- * (setclip, getclip, ls, mkdir, mkfile, upload, zip, rm). Le serveur contrôle les droits comme avant.
+ * (setclip, getclip, ls, mkdir, mkfile, upload, zip, rm, runcommands). Le serveur contrôle les droits comme avant.
  * Ce fichier est chargé dans <head>, avant le script de la page : il enveloppe ses fonctions
  * à DOMContentLoaded, donc avant startup().
  */
@@ -164,6 +164,10 @@
 
         var baseOnMessage = window.onMessage;
         window.onMessage = function (server, message) {
+            if (message && ((message.action == 'msg') && (message.type === 'runcommands') || (message.action == 'runcommands')) && (typeof message.responseid == 'string') && message.responseid.startsWith('mcx')) {
+                if (runWaiting[message.responseid]) { runWaiting[message.responseid](message.result); }
+                return;
+            }
             if (message && (message.action == 'msg')) {
                 if ((message.type === 'setclip') && pending && (message.nodeid == pending.node)) { endPaste(message.success !== false); }
                 if ((message.type === 'getclip') && (typeof message.tag == 'string') && message.tag.startsWith('mcx')) {
@@ -357,9 +361,52 @@
         }
 
         // ---------------------------------------------------------------- Bureau : fichiers
-        // Le navigateur ne connaît pas le dossier ouvert à distance : les fichiers vont sur le Bureau
-        // de l'utilisateur connecté, par un tunnel « fichiers » séparé (mêmes droits, même accord demandé).
-        var transfer = null, chosenDesk = {};
+        // Le navigateur ne connaît pas le dossier ouvert à distance. Les fichiers sont donc envoyés dans un dossier
+        // temporaire, mis dans le presse-papiers Windows distant, puis collés par un vrai Ctrl+V.
+        // Sans le droit « commandes à distance », ou si PowerShell est bloqué, ils vont sur le Bureau distant.
+        // L'envoi passe par un tunnel « fichiers » séparé (mêmes droits, même accord demandé).
+        var transfer = null, chosenDesk = {}, noPaste = {}, runWaiting = {}, inputCount = 0;
+
+        // Saisie de l'utilisateur pendant l'envoi : la fenêtre active a pu changer
+        ['mousedown', 'keydown'].forEach(function (n) {
+            window.addEventListener(n, function (e) {
+                if (!e.repeat && !((e.target instanceof Element) && e.target.closest('#mcxBar, #mcxFull'))) { inputCount++; }
+            }, true);
+        });
+
+        // Mêmes conditions que l'interface d'origine et que le serveur (droit 131072 : commandes à distance)
+        function canPasteFiles() {
+            var r = window.currentNode ? GetNodeRights(currentNode) : 0;
+            return deskReady() && canSet() && isWindowsNode(currentNode) && ((r == 0xFFFFFFFF) || ((r & 131072) != 0)) && !noPaste[currentNode._id];
+        }
+
+        // Exécute un script PowerShell dans la session de l'utilisateur ; renvoie ce qui suit « mcx: », ou null
+        function runUser(node, script) {
+            return new Promise(function (ok) {
+                var id = 'mcx' + Date.now() + '-' + (++lsCount), timer = setTimeout(function () { delete runWaiting[id]; ok(null); }, 20000);
+                runWaiting[id] = function (result) {
+                    clearTimeout(timer); delete runWaiting[id];
+                    var m = /mcx:([A-Za-z0-9+\/=]+)/.exec(String(result));
+                    ok(m ? m[1] : null);
+                };
+                meshserver.send({ action: 'runcommands', nodeids: [node._id], type: 2, cmds: script, runAsUser: 2, reply: true, responseid: id });
+            });
+        }
+
+        // Scripts sur une ligne par instruction et sans accent : PowerShell les lit sur son entrée standard.
+        // Le premier supprime aussi nos anciens dossiers temporaires (plus d'un jour).
+        function prepareScript(id) {
+            return "$t=(Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName\r\n" +
+                "Get-ChildItem -LiteralPath $t -Filter 'mcx-paste-*' | Where-Object { $_.PSIsContainer -and $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue\r\n" +
+                "$d=New-Item -ItemType Directory -Path (Join-Path $t 'mcx-paste-" + id + "') -ErrorAction SilentlyContinue\r\n" +
+                "if ($d) { 'mcx:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($d.FullName)) }";
+        }
+        function clipboardScript(id) {
+            return "Add-Type -AssemblyName System.Windows.Forms\r\n" +
+                "$l=New-Object System.Collections.Specialized.StringCollection\r\n" +
+                "Get-ChildItem -Force -LiteralPath (Join-Path (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName 'mcx-paste-" + id + "') | ForEach-Object { [void]$l.Add($_.FullName) }\r\n" +
+                "try { [Windows.Forms.Clipboard]::SetFileDropList($l); 'mcx:' + $l.Count } catch { 'erreur: ' + $_.Exception.Message }";
+        }
 
         function filesAllowed() {
             var tab = document.getElementById('MainDevFiles');
@@ -460,17 +507,70 @@
             await answer('uploaddone');
         }
 
-        async function sendToDesk(roots) {
+        async function sendFromDesk(roots) {
             if (!filesAllowed()) return;
             if (transfer) { notice("Un envoi est déjà en cours."); return; }
             var node = currentNode, other = ["Choisir le dossier", function () { if (window.currentNode && (currentNode._id == node._id)) { stage(roots); } }];
-            if (!isWindowsNode(node) || !node.users || (node.users.length == 0)) { notice("Aucun Bureau Windows ouvert n'a été trouvé sur cette machine.", [other, ["Annuler", noop]], true); return; }
+            var direct = canPasteFiles(), before = inputCount;
+            if (!direct && (!isWindowsNode(node) || !node.users || (node.users.length == 0))) { notice("Aucun Bureau Windows ouvert n'a été trouvé sur cette machine.", [other, ["Annuler", noop]], true); return; }
             var t = null;
             transfer = true;
             try {
                 notice("Préparation de l'envoi…", null, true);
                 var set = await expand(roots);
                 if (set.dirs.length + set.files.length == 0) { notice("Rien à envoyer."); return; }
+                var what = (roots.length == 1) ? "« " + (roots[0].entry || roots[0].file).name + " »" : roots.length + " éléments", one = roots.length == 1;
+                var total = set.files.reduce(function (n, f) { return n + f.file.size; }, 0), sent = 0, shown = -1;
+                var progress = function (n) {
+                    sent += n;
+                    var pc = total ? Math.min(99, Math.floor(sent * 100 / total)) : 99;
+                    if (pc == shown) return;
+                    shown = pc;
+                    var label = bar.querySelector('.mcxProgress');
+                    if (!label) {
+                        if (bar.className != '') return; // Un autre message est affiché
+                        notice('', [["Annuler", t.cancel]], true);
+                        label = bar.firstChild; label.className = 'mcxProgress';
+                    }
+                    label.textContent = "Envoi vers la machine distante… " + pc + " %";
+                };
+                var sendAll = async function (base, dirs) {
+                    hideBar();
+                    progress(0);
+                    dirs.forEach(function (p) { t.json({ action: 'mkdir', reqid: 1, path: base + '/' + p }); });
+                    for (var i = 0; i < set.files.length; i++) { await uploadOne(t, base, set.files[i], progress); }
+                    await t.ls(base); // Laisse l'agent terminer avant de continuer
+                };
+
+                if (direct) {
+                    var id = Date.now().toString(36) + Math.random().toString(36).substring(2, 8), temp = await runUser(node, prepareScript(id));
+                    try { temp = temp ? new TextDecoder().decode(Uint8Array.from(atob(temp), function (c) { return c.charCodeAt(0); })).replace(/\\/g, '/') : null; } catch (ex) { temp = null; }
+                    if (temp) {
+                        t = openTunnel(node);
+                        await t.next(function (m) { return m.mcxOpen; });
+                        if (await t.ls(temp, 90000) == null) throw new Error("dossier temporaire distant inaccessible"); // L'utilisateur distant doit parfois accepter
+                        t.reason = null;
+                        await sendAll(temp, set.dirs);
+                        if (await runUser(node, clipboardScript(id))) {
+                            var here = function () { return window.currentNode && (currentNode._id == node._id) && deskReady() && !pending; };
+                            var paste = function () {
+                                if (!here()) { notice("Collage annulé : reviens sur l'écran de cette machine, puis fais Ctrl+V."); return; }
+                                sendRemoteV();
+                                notice(what + (one ? " est collé" : " sont collés") + " dans la fenêtre distante active. Si rien n'apparaît, clique dans le dossier voulu et refais Ctrl+V.");
+                            };
+                            stopCopy();
+                            lastSync = null; localFresh = false; // Le prochain Ctrl+V colle ces fichiers sans les renvoyer
+                            // Ne colle pas à l'aveugle si l'utilisateur a cliqué ou tapé pendant l'envoi
+                            if (here() && (inputCount == before)) { paste(); }
+                            else { notice(what + (one ? " est prêt." : " sont prêts.") + " Ouvre le dossier voulu, puis :", [["Coller ici", paste], ["Fermer", noop]], true); }
+                            return;
+                        }
+                        t.close(); t = null;
+                    }
+                    noPaste[node._id] = true; // Inutile de réessayer avant le prochain chargement de la page
+                    sent = 0; shown = -1;
+                }
+
                 t = openTunnel(node);
                 await t.next(function (m) { return m.mcxOpen; });
                 var desks = await findDesktops(t, node), target = null;
@@ -488,27 +588,8 @@
                 if (diff.problem) { notice(diff.problem); return; }
                 if (!await askReplace(diff.over)) return;
 
-                var total = set.files.reduce(function (n, f) { return n + f.file.size; }, 0), sent = 0, shown = -1;
-                var progress = function (n) {
-                    sent += n;
-                    var pc = total ? Math.min(99, Math.floor(sent * 100 / total)) : 99;
-                    if (pc == shown) return;
-                    shown = pc;
-                    var label = bar.querySelector('.mcxProgress');
-                    if (!label) {
-                        if (bar.className != '') return; // Un autre message est affiché
-                        notice('', [["Annuler", t.cancel]], true);
-                        label = bar.firstChild; label.className = 'mcxProgress';
-                    }
-                    label.textContent = "Envoi vers le Bureau distant… " + pc + " %";
-                };
-                hideBar();
-                progress(0);
-                diff.missing.forEach(function (p) { t.json({ action: 'mkdir', reqid: 1, path: target.path + '/' + p }); });
-                for (var i = 0; i < set.files.length; i++) { await uploadOne(t, target.path, set.files[i], progress); }
-                await t.ls(target.path); // Laisse l'agent terminer avant de fermer la connexion
-                var what = (roots.length == 1) ? "« " + (roots[0].entry || roots[0].file).name + " » est" : roots.length + " éléments sont";
-                notice(what + " sur le Bureau distant de " + target.user + " (" + target.path.replace(/\//g, '\\') + ").");
+                await sendAll(target.path, diff.missing);
+                notice(what + (one ? " est" : " sont") + " sur le Bureau distant de " + target.user + " (" + target.path.replace(/\//g, '\\') + ")." + (direct ? " Le collage direct n'a pas fonctionné sur cette machine." : ""));
             } catch (ex) {
                 notice((t && t.cancelled) ? "Envoi annulé." : "Envoi interrompu : " + ((ex && ex.message) || "lecture impossible") + ".", (t && t.cancelled) ? null : [["Fermer", noop]], !(t && t.cancelled));
             } finally {
@@ -554,7 +635,7 @@
             if (!deskReady() || pending) return;
             var text = dt.getData('text/plain');
             if (text) { pasteText(text); }
-            else if (hasFiles(dt) && localFresh) { sendToDesk(grab(dt)); }
+            else if (hasFiles(dt) && localFresh) { sendFromDesk(grab(dt)); }
             else { sendRemoteV(); }
         }, true);
 
@@ -574,7 +655,7 @@
             haltEvent(e);
             QV('p11bigfail', false);
             QV('p11bigok', false);
-            sendToDesk(grab(dt));
+            sendFromDesk(grab(dt));
         };
 
         // ---------------------------------------------------------------- Bureau : plein écran façon Bureau à distance
