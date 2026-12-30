@@ -1,0 +1,159 @@
+/*
+ * Page de connexion moderne (modèle "login2" de MeshCentral).
+ * Ce fichier est chargé par toutes les pages : chaque règle est limitée à
+ * body.login contenant #loginpanelform.
+ * "!important" est nécessaire car la page d'origine utilise des styles en ligne.
+ * Ne jamais forcer "display" sur un élément que MeshCentral affiche ou masque.
+ */
+body.login:has(#loginpanelform) {
+    --mc-bg: #eef2f7;
+    --mc-glow: #d5e3f7;
+    --mc-card: #ffffff;
+    --mc-text: #16202e;
+    --mc-muted: #56637a;
+    --mc-field: #ffffff;
+    --mc-border: #7f8ca1;
+    --mc-line: #dde3ec;
+    --mc-accent: #1d5fbf;
+    --mc-accent-hover: #174e9e;
+    --mc-on-accent: #ffffff;
+    --mc-error: #a3142b;
+    --mc-success: #17663a;
+    color-scheme: light;
+    margin: 0;
+    min-height: 100vh;
+    color: var(--mc-text) !important;
+    background: radial-gradient(circle at 50% 0, var(--mc-glow), var(--mc-bg) 60%) fixed !important;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif !important;
+    font-size: 15px;
+}
+@media (prefers-color-scheme: dark) {
+    body.login:has(#loginpanelform) {
+        --mc-bg: #0f1621;
+        --mc-glow: #1b2c47;
+        --mc-card: #18212f;
+        --mc-text: #e8edf5;
+        --mc-muted: #a5b1c4;
+        --mc-field: #101824;
+        --mc-border: #66758d;
+        --mc-line: #2b3748;
+        --mc-accent: #7fb0ff;
+        --mc-accent-hover: #a3c6ff;
+        --mc-on-accent: #0c1a2e;
+        --mc-error: #ff9aa8;
+        --mc-success: #83d9a6;
+        color-scheme: dark;
+    }
+}
+
+body.login:has(#loginpanelform) #centralTable {
+    width: 100%;
+    max-width: none;
+    min-height: 100vh;
+    background: transparent !important;
+}
+body.login:has(#loginpanelform) #logincell {
+    padding: 32px 16px;
+    text-align: center;
+    vertical-align: middle;
+}
+body.login:has(#loginpanelform) #loginPicture:not([src]) { display: none; }
+body.login:has(#loginpanelform) #loginPicture { max-width: min(320px, 90%); height: auto; }
+
+/* Titre du serveur (seul div enfant direct sans identifiant) */
+body.login:has(#loginpanelform) #logincell > div:not([id]) {
+    color: var(--mc-text) !important;
+    font-family: inherit !important;
+    font-size: 32px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.01em;
+    text-shadow: none !important;
+    padding-bottom: 20px !important;
+}
+body.login:has(#loginpanelform) #logincell > div:not([id]) sup {
+    font-size: 14px !important;
+    font-weight: 400;
+    color: var(--mc-muted);
+}
+
+/* Carte commune à toutes les étapes : connexion, création, double authentification... */
+body.login:has(#loginpanelform) #logincell > div[id$="panel"] {
+    box-sizing: border-box;
+    width: 100% !important;
+    max-width: 400px;
+    margin: 0 auto !important;
+    padding: 28px !important;
+    text-align: left;
+    color: var(--mc-text) !important;
+    background: var(--mc-card) !important;
+    border: 1px solid var(--mc-line) !important;
+    border-radius: 14px !important;
+    box-shadow: 0 12px 32px rgb(15 30 55 / 14%) !important;
+}
+body.login:has(#loginpanelform) #logincell form,
+body.login:has(#loginpanelform) #logincell form table { width: 100% !important; }
+body.login:has(#loginpanelform) #logincell form table { border-spacing: 0; }
+body.login:has(#loginpanelform) #logincell form td { padding: 6px 4px; color: inherit; }
+
+/* Champs */
+body.login:has(#loginpanelform) #logincell input:is([type="text"], [type="password"]),
+body.login:has(#loginpanelform) #d2langselect {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-height: 44px;
+    padding: 10px 12px !important;
+    font: inherit;
+    color: var(--mc-text) !important;
+    background: var(--mc-field) !important;
+    border: 1px solid var(--mc-border) !important;
+    border-radius: 8px !important;
+}
+body.login:has(#loginpanelform) #bottomLanguageSelect #d2langselect { max-width: 400px; }
+body.login:has(#loginpanelform) #logincell input::placeholder { color: var(--mc-muted); opacity: 1; }
+body.login:has(#loginpanelform) #showPassHintLink {
+    width: 100% !important;
+    color: var(--mc-text);
+    background: var(--mc-bg) !important;
+    border-radius: 8px !important;
+}
+
+/* Boutons */
+body.login:has(#loginpanelform) #logincell input:is([type="button"], [type="submit"]),
+body.login:has(#loginpanelform) #dialog input[type="button"] {
+    min-height: 44px;
+    padding: 10px 18px !important;
+    font: inherit;
+    font-weight: 600;
+    color: var(--mc-on-accent) !important;
+    background: var(--mc-accent) !important;
+    border: 0 !important;
+    border-radius: 8px !important;
+    cursor: pointer;
+}
+body.login:has(#loginpanelform) :is(#loginButton, #eresetButton, #tokenOkButton, #resetTokenOkButton) { width: 100% !important; }
+body.login:has(#loginpanelform) #logincell input:is([type="button"], [type="submit"]):hover:enabled { background: var(--mc-accent-hover) !important; }
+body.login:has(#loginpanelform) #logincell input:is([type="button"], [type="submit"]):disabled {
+    color: var(--mc-muted) !important;
+    background: var(--mc-line) !important;
+    cursor: not-allowed;
+}
+body.login:has(#loginpanelform) :is(input, select, a):focus-visible {
+    outline: 3px solid var(--mc-accent) !important;
+    outline-offset: 2px;
+}
+
+/* Liens, messages, pied de page */
+body.login:has(#loginpanelform) :is(#logincell, #flink, #welcomeText) a:is(:link, :visited, :hover, :active) { color: var(--mc-accent) !important; }
+body.login:has(#loginpanelform) #logincell hr { border: 0; border-top: 1px solid var(--mc-line); margin: 16px 0; }
+body.login:has(#loginpanelform) .msg.error b { color: var(--mc-error) !important; }
+body.login:has(#loginpanelform) .msg.success b { color: var(--mc-success) !important; }
+body.login:has(#loginpanelform) #welcomeText { color: var(--mc-muted) !important; }
+body.login:has(#loginpanelform) #flink { color: var(--mc-muted) !important; padding: 8px 12px; font-size: 13px; }
+body.login:has(#loginpanelform) :is(#passwordPolicyCallout, #rpasswordPolicyCallout) { color: #16202e; }
+
+/* Libellés colorés par la validation d'origine : rouge = à corriger, noir = valide */
+body.login:has(#loginpanelform) #logincell td:is([id^="nu"], [id^="rnu"]) { color: var(--mc-text) !important; }
+body.login:has(#loginpanelform) #logincell td:is([id^="nu"], [id^="rnu"])[style*="123, 36, 28"] { color: var(--mc-error) !important; }
+body.login:has(#loginpanelform) :is(#passWarning, #rpassWarning) [style*="red"] { color: var(--mc-error) !important; }
+body.login:has(#loginpanelform) :is(#passWarning, #rpassWarning) [style*="blue"] { color: var(--mc-accent) !important; }
+body.login:has(#loginpanelform) :is(#passWarning, #rpassWarning) [style*="green"] { color: var(--mc-success) !important; }
