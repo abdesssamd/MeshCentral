@@ -282,3 +282,63 @@ body.login:has(#loginpanelform) :is(#passWarning, #rpassWarning) [style*="green"
 #mcxFull button:hover, #mcxFull button[aria-pressed="true"] { background: #3d73ba; }
 #mcxFull button.mcxClose:hover { background: #c42b1c; }
 @media (prefers-reduced-motion: reduce) { .mcxRemote #mcxFull { transition: none; } }
+
+/* Barre du plein écran : boutons rapides */
+#mcxFull { flex-wrap: wrap; justify-content: center; width: max-content; }
+#mcxScreens { display: flex; gap: 2px; }
+
+/*
+ * Mes machines : compteurs, favoris, récentes (bande) et cartes. La hauteur vaut aussi pour
+ * les lignes pas encore dessinées, sinon la liste sauterait pendant le défilement.
+ */
+#mcxStrip { padding: 8px 4px 6px; font: 14px/1.3 "Segoe UI", system-ui, sans-serif; }
+#mcxStrip .mcxRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 7px; }
+#mcxStrip .mcxLabel { min-width: 72px; color: #4a5568; font-weight: 600; }
+#mcxStrip button { max-width: 240px; min-height: 30px; padding: 3px 12px; overflow: hidden; color: #16202e; background: #fff; border: 1px solid #8a97aa; border-radius: 15px; font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+#mcxStrip button:hover { background: #e3edfb; border-color: #1d5fbf; }
+#mcxStrip .mcxChip[aria-pressed="true"] { color: #fff; background: #1d5fbf; border-color: #1d5fbf; }
+#mcxStrip .mcxPc { border-radius: 7px; }
+#mcxStrip :is(.mcxPc, .mcxF1, .mcxF5)::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
+#mcxStrip :is(.mcxPc.mcxOn, .mcxF1)::before { background: #1f9d55; }
+#mcxStrip :is(.mcxPc.mcxOff, .mcxF5)::before { background: #fff; box-shadow: inset 0 0 0 2px #7a8699; }
+#mcxStrip .mcxPc.mcxOff { color: #5b6678; }
+.night #mcxStrip .mcxLabel { color: #b9c4d6; }
+.night #mcxStrip button { color: #e8edf5; background: #26334a; border-color: #66758d; }
+.night #mcxStrip button:hover { border-color: #7fb0ff; }
+.night #mcxStrip .mcxPc.mcxOff { color: #a9b4c6; }
+
+.mcx-classic #SearchInput { width: 260px; height: 24px; box-sizing: border-box; padding: 0 8px; border: 1px solid #8a97aa; border-radius: 6px; }
+.mcx-classic #xdevices img[src*="icon-star-notify"] { display: none; }
+.mcx-classic .mcxDev .mcxActions { position: absolute; top: 50%; right: 12px; z-index: 1; display: flex; align-items: center; gap: 4px; transform: translateY(-50%); }
+.mcx-classic .mcxDev .mcxActions button { height: 26px; padding: 0 8px; color: #16202e; background: #fff; border: 1px solid #8a97aa; border-radius: 6px; font: 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+.mcx-classic .mcxDev .mcxActions button:hover { background: #e3edfb; border-color: #1d5fbf; }
+.mcx-classic .mcxDev .mcxActions .mcxStar { width: 28px; padding: 0; color: #5b6678; background: transparent; border-color: transparent; font-size: 18px; line-height: 1; }
+.mcx-classic .mcxDev .mcxActions .mcxStar[aria-pressed="true"] { color: #b46a00; }
+
+/* Vue cartes */
+.mcx-classic [name="xxdevice1"] { height: 60px !important; }
+.mcx-classic div.mcxDev > #devs { box-sizing: border-box; width: calc(100% - 8px) !important; background: #f5f7fa; border: 1px solid #ccd5e1; border-left: 5px solid #8a97aa; border-radius: 8px; }
+.mcx-classic div.mcxDev.mcxOn > #devs { border-left-color: #1f9d55; }
+.mcx-classic div.mcxDev > #devs:hover { background: #e3edfb; border-color: #1d5fbf; }
+.mcx-classic div.mcxDev :is(.g1t, .g2t, .e2t) { background: transparent !important; }
+.mcx-classic div.mcxDev .g1t { width: 6px; }
+.mcx-classic div.mcxDev .e1t { font-size: 16px; font-weight: 600; margin-bottom: 1px; }
+.mcx-classic div.mcxDev.mcxOff .e2t { color: #5b6678; }
+.mcx-classic div.mcxDev .deviceNotifyDot { right: 14px; top: 2px; }
+
+/* Vue liste */
+.mcx-classic tr.mcxDev :is(.g1, .g2, .style10, .deviceBarIcon, .deviceBarCheckbox) { background: transparent !important; }
+.mcx-classic tr.mcxDev .g1 { width: 6px; }
+.mcx-classic tr.mcxDev > td > .bar18 { box-sizing: border-box; background: #f5f7fa; border-left: 5px solid #8a97aa; }
+.mcx-classic tr.mcxDev.mcxOn > td > .bar18 { border-left-color: #1f9d55; }
+.mcx-classic tr.mcxDev > td > .bar18:hover { background: #e3edfb; }
+.mcx-classic tr.mcxDev .mcxActions button { height: 18px; font-size: 12px; line-height: 1; }
+.mcx-classic tr.mcxDev .mcxActions .mcxStar { font-size: 15px; }
+
+.mcx-classic .night .mcxDev .mcxActions button { color: #e8edf5; background: #26334a; border-color: #66758d; }
+.mcx-classic .night .mcxDev .mcxActions .mcxStar { color: #b9c4d6; background: transparent; border-color: transparent; }
+.mcx-classic .night .mcxDev .mcxActions .mcxStar[aria-pressed="true"] { color: #ffc24d; }
+.mcx-classic .night div.mcxDev > #devs, .mcx-classic .night tr.mcxDev > td > .bar18 { color: #e8edf5; background: #1a2230; border-color: #35425a; border-left-color: #7a8699; }
+.mcx-classic .night div.mcxDev.mcxOn > #devs, .mcx-classic .night tr.mcxDev.mcxOn > td > .bar18 { border-left-color: #3ecf7a; }
+.mcx-classic .night div.mcxDev > #devs:hover, .mcx-classic .night tr.mcxDev > td > .bar18:hover { background: #26334a; }
+.mcx-classic .night div.mcxDev.mcxOff .e2t { color: #a9b4c6; }
