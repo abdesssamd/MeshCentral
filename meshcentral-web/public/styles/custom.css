@@ -192,3 +192,51 @@ body.login:has(#loginpanelform) :is(#passWarning, #rpassWarning) [style*="green"
     cursor: pointer;
 }
 #mcxBar button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+/*
+ * Interface principale classique. La classe mcx-classic est posée par scripts/custom.js.
+ * Habillage seulement : ne pas changer la hauteur des barres ni du bandeau, car le bureau
+ * distant calcule sa taille à partir de celles-ci.
+ */
+.mcx-classic body { font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+.mcx-classic #masthead { background-color: #003366; }
+.mcx-classic #masthead :is(.title, .title2) { color: #fff; font-family: inherit; font-weight: 600; text-shadow: none; }
+.mcx-classic #masthead .title { font-size: 34px; padding-top: 10px; }
+.mcx-classic #page_leftbar { background: #003366; }
+.mcx-classic .lbbutton { border-radius: 12px; opacity: 0.72; transition: opacity 0.15s; }
+.mcx-classic .lbbutton:is(:hover, :focus-visible) { opacity: 1; }
+.mcx-classic .lbbuttonsel2 { border-radius: 12px 0 0 12px; opacity: 1; }
+.mcx-classic :is(.style2, .style3, .style3x, .style5) { background-color: #3f4f66; font-weight: 600; }
+.mcx-classic .style3x:hover, .mcx-classic .style3x.semiselect { background-color: #52657f; }
+.mcx-classic :is(.style3sel, .style3x.fullselect) { background-color: #1d5fbf; }
+.mcx-classic #footer { background-color: #003366; }
+.mcx-classic #column_l h1 { font-weight: 600; letter-spacing: -0.01em; }
+
+.mcx-classic #container :is(input[type="button"], input[type="submit"]),
+.mcx-classic #dialog :is(input[type="button"], input[type="submit"]) {
+    font-family: inherit;
+    color: #16202e;
+    background: #fff;
+    border: 1px solid #8a97aa;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.mcx-classic #container :is(input[type="button"], input[type="submit"]):hover:enabled,
+.mcx-classic #dialog :is(input[type="button"], input[type="submit"]):hover:enabled { background: #e3edfb; border-color: #1d5fbf; }
+.mcx-classic #container :is(input[type="button"], input[type="submit"]):disabled,
+.mcx-classic #dialog :is(input[type="button"], input[type="submit"]):disabled { color: #6b7688; background: #e9edf2; border-color: #cbd3de; cursor: default; }
+.mcx-classic :is(#idx_dlgOkButton, #connectbutton1, #p13Connect):enabled { color: #fff !important; background: #1d5fbf !important; border-color: #1d5fbf !important; }
+.mcx-classic :is(#idx_dlgOkButton, #connectbutton1, #p13Connect):hover:enabled { background: #174e9e !important; }
+.mcx-classic :is(input, select, textarea, a, [tabindex]):focus-visible { outline: 2px solid #2f7de1; outline-offset: 1px; }
+
+.mcx-classic #dialog { font-family: inherit; background-color: #fff; border-radius: 12px; box-shadow: 0 16px 48px rgb(10 25 50 / 40%); }
+.mcx-classic #dialogHeader { background-color: #003366; border-radius: 12px 12px 0 0; }
+.mcx-classic body:not(.night) .areaHead { background: #dfe5ed; }
+.mcx-classic body:not(.night) #p13toolbar :is(.areaHead2, .areaHead3) { background: #eef2f7; }
+.mcx-classic body:not(.night) .filelist:hover { background: #e3edfb; }
+
+/* Mode nuit */
+.mcx-classic .night #container :is(input[type="button"], input[type="submit"]) { color: #e8edf5; background: #26334a; border-color: #66758d; }
+.mcx-classic .night #container :is(input[type="button"], input[type="submit"]):hover:enabled { background: #34456180; border-color: #7fb0ff; }
+.mcx-classic .night #container :is(input[type="button"], input[type="submit"]):disabled { color: #8c99ad; background: #1a2230; border-color: #35425a; }
+.mcx-classic body:not(.night) #deskarea4 { background: #dfe5ed; }

@@ -6,7 +6,7 @@
  * Dossiers: Ctrl+V et glisser-déposer envoient fichiers et dossiers dans le dossier ouvert.
  *
  * Aucune nouvelle commande : seuls les messages déjà utilisés par MeshCentral sont envoyés
- * (setclip, getclip, ls, mkdir, mkfile, upload). Le serveur contrôle les droits comme avant.
+ * (setclip, getclip, ls, mkdir, mkfile, upload, zip, rm). Le serveur contrôle les droits comme avant.
  * Ce fichier est chargé dans <head>, avant le script de la page : il enveloppe ses fonctions
  * à DOMContentLoaded, donc avant startup().
  */
@@ -23,6 +23,9 @@
     });
 
     function install() {
+        // Habillage de l'interface classique uniquement (voir styles/custom.css)
+        if (!document.querySelector('link[href*="style-bootstrap"]')) { document.documentElement.classList.add('mcx-classic'); }
+
         // ---------------------------------------------------------------- Bandeau
         var bar = document.createElement('div'), barTimer = null;
         bar.id = 'mcxBar';
@@ -224,7 +227,11 @@
                 try { msg = JSON.parse(decode_utf8(data)); } catch (ex) { try { msg = JSON.parse(data); } catch (ex2) { } }
                 if (msg && (typeof msg.reqid == 'string') && msg.reqid.startsWith('mcx')) { if (lsWaiting[msg.reqid]) { lsWaiting[msg.reqid](msg.dir); } return; }
             }
-            return baseGotFiles.apply(this, arguments);
+            var zipDone = zipJob && (typeof data == 'string') && (data.length < 100) && (data.indexOf('"refresh"') > 0);
+            var result = baseGotFiles.apply(this, arguments);
+            // Interface moderne 1.3.1 : la fenêtre de compression ne se referme pas seule
+            if (zipDone) { if (typeof window.hideModal == 'function') { hideModal(); } zipFinished(); }
+            return result;
         };
         var baseGotUpload = window.p13gotUploadData;
         window.p13gotUploadData = function (cmd) {
@@ -293,6 +300,52 @@
                 notice("Envoi annulé : " + ((ex && ex.message) || "lecture impossible") + ".");
                 return false;
             } finally { busy = false; }
+        }
+
+        // ---------------------------------------------------------------- Onglet Dossiers : télécharger une sélection en zip
+        var zipJob = null, zipButton = null, nativeZip = document.getElementById('p13ZipButton');
+        if (nativeZip) {
+            zipButton = document.createElement('input');
+            zipButton.type = 'button'; zipButton.id = 'mcxZipButton'; zipButton.value = "Télécharger en zip"; zipButton.disabled = true;
+            zipButton.title = "Compresse la sélection, dossiers compris, puis la télécharge";
+            zipButton.className = nativeZip.className;
+            zipButton.style.marginRight = '2px';
+            zipButton.addEventListener('click', zipDownload);
+            nativeZip.parentNode.insertBefore(zipButton, nativeZip.nextSibling);
+            // Suit exactement la disponibilité du bouton Zip d'origine
+            var syncZip = function () { zipButton.disabled = nativeZip.disabled || !window.files || (files.contype == 2); zipButton.style.display = nativeZip.style.display; };
+            new MutationObserver(syncZip).observe(nativeZip, { attributes: true, attributeFilter: ['disabled', 'style'] });
+            syncZip();
+        }
+
+        function zipDownload() {
+            var problem = filesProblem();
+            if (problem) { notice(problem); return; }
+            if (window.xxdialogMode || zipJob) return;
+            var names = [], boxes = document.getElementsByName('fd');
+            for (var i = 0; i < boxes.length; i++) { if (boxes[i].checked) { names.push(p13filetree.dir[boxes[i].value].n); } }
+            if (names.length == 0) return;
+            // Nom unique : la commande zip remplacerait sans prévenir un fichier du même nom
+            var name = ((names.length == 1) ? names[0] : 'selection') + '-' + new Date().toISOString().replace(/\D/g, '').substring(0, 14) + '.zip';
+            zipJob = { tunnel: files, node: currentNode, path: p13filetreelocation.join('/'), name: name };
+            files.sendText({ action: 'zip', path: zipJob.path, files: names, output: name });
+        }
+
+        async function zipFinished() {
+            var j = zipJob;
+            zipJob = null;
+            if (!j || (window.files !== j.tunnel)) return;
+            try {
+                var dir = await remoteList(j.path), f = (dir || []).filter(function (x) { return x.n == j.name; })[0];
+                if (!f) { notice("Aucun zip créé : opération annulée ou écriture refusée."); return; }
+            } catch (ex) { notice("Zip : " + ex.message + "."); return; }
+            // Même lien que le bouton Télécharger d'origine : le serveur vérifie les droits
+            downloadFile('devicefile.ashx?c=' + authCookie + '&m=' + j.node.meshid.split('/')[2] + '&n=' + j.node._id.split('/')[2] + '&f=' + encodeURIComponentEx(j.path + '/' + j.name), encodeURIComponentEx(j.name));
+            notice("Téléchargement lancé. Une fois terminé, tu peux supprimer « " + j.name + " » de la machine distante.", [["Supprimer le zip distant", function () {
+                if (window.files !== j.tunnel) { notice("Connexion fermée : supprime le zip à la main."); return; }
+                files.sendText({ action: 'rm', reqid: 1, path: j.path, delfiles: [j.name], rec: false });
+                p13folderup(9999);
+            }], ["Le garder", noop]], true);
         }
 
         // ---------------------------------------------------------------- Bureau : fichiers
