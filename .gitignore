@@ -1,0 +1,6 @@
+# Liste blanche : seuls les fichiers de personnalisation sont suivis
+/*
+!/.gitignore
+!/package.json
+!/README.md
+!/meshcentral-web/
